@@ -1,0 +1,307 @@
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowLeft, Upload, X, FileText } from 'lucide-react';
+import pb from '../lib/pocketbase';
+import TagInput from '../components/TagInput';
+import RichTextEditor from '../components/RichTextEditor';
+import type { PatternFormData } from '../types/pattern';
+import type { Fabric } from '../types/fabric';
+
+export default function CreatePatternPage() {
+  const navigate = useNavigate();
+  const [loading, setLoading] = useState(false);
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
+  const [pdfFiles, setPdfFiles] = useState<File[]>([]);
+  const [fabrics, setFabrics] = useState<Fabric[]>([]);
+  const [form, setForm] = useState<PatternFormData>({
+    name: '',
+    description: '',
+    source_url: '',
+    tags: [],
+    difficulty: 'medium',
+    fabric_consumption: '',
+    sizes: '',
+    suitable_fabrics: [],
+    notes: '',
+  });
+
+  useEffect(() => {
+    loadFabrics();
+  }, []);
+
+  const loadFabrics = async () => {
+    try {
+      const result = await pb.collection('fabrics').getList<Fabric>(1, 100, { sort: 'name' });
+      setFabrics(result.items);
+    } catch (err) {
+      console.error('Error loading fabrics:', err);
+    }
+  };
+
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    setPhotos(prev => [...prev, ...files]);
+    files.forEach(file => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        setPhotoPreviews(prev => [...prev, ev.target?.result as string]);
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handlePdfChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    setPdfFiles(prev => [...prev, ...files]);
+  };
+
+  const removePhoto = (index: number) => {
+    setPhotos(prev => prev.filter((_, i) => i !== index));
+    setPhotoPreviews(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const removePdf = (index: number) => {
+    setPdfFiles(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const toggleFabric = (fabricId: string) => {
+    setForm(prev => ({
+      ...prev,
+      suitable_fabrics: prev.suitable_fabrics.includes(fabricId)
+        ? prev.suitable_fabrics.filter(id => id !== fabricId)
+        : [...prev.suitable_fabrics, fabricId],
+    }));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const formData = new FormData();
+      Object.entries(form).forEach(([key, value]) => {
+        if (key === 'tags' || key === 'suitable_fabrics') {
+          formData.append(key, JSON.stringify(value));
+        } else if (value !== '') {
+          formData.append(key, String(value));
+        }
+      });
+      photos.forEach(photo => {
+        formData.append('photos', photo);
+      });
+      pdfFiles.forEach(pdf => {
+        formData.append('pdf_files', pdf);
+      });
+
+      await pb.collection('patterns').create(formData);
+      navigate('/patterns');
+    } catch (err) {
+      console.error('Error creating pattern:', err);
+      alert('Ошибка при создании выкройки');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-6">
+      {/* Header */}
+      <div className="flex items-center gap-4">
+        <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 rounded-lg">
+          <ArrowLeft size={20} />
+        </button>
+        <h1 className="text-2xl font-bold text-gray-900">Новая выкройка</h1>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Photos */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">Фотографии</h2>
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
+            {photoPreviews.map((preview, index) => (
+              <div key={index} className="relative aspect-square rounded-lg overflow-hidden">
+                <img src={preview} alt={`Фото ${index + 1}`} className="w-full h-full object-cover" />
+                <button
+                  type="button"
+                  onClick={() => removePhoto(index)}
+                  className="absolute top-1 right-1 p-1 bg-black/50 text-white rounded-full"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ))}
+            <label className="aspect-square rounded-lg border-2 border-dashed border-gray-300 flex flex-col items-center justify-center cursor-pointer hover:border-indigo-400 hover:bg-indigo-50 transition-colors">
+              <Upload size={24} className="text-gray-400" />
+              <span className="text-xs text-gray-500 mt-1">Загрузить</span>
+              <input type="file" accept="image/*" multiple onChange={handlePhotoChange} className="hidden" />
+            </label>
+          </div>
+        </div>
+
+        {/* PDF Files */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">📄 PDF файлы</h2>
+          <div className="space-y-2">
+            {pdfFiles.map((file, index) => (
+              <div key={index} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+                <FileText size={20} className="text-red-500" />
+                <span className="text-sm text-gray-700 flex-1 truncate">{file.name}</span>
+                <button
+                  type="button"
+                  onClick={() => removePdf(index)}
+                  className="p-1 hover:bg-gray-200 rounded"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            ))}
+            <label className="flex items-center gap-3 p-4 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-indigo-400 hover:bg-indigo-50 transition-colors">
+              <Upload size={20} className="text-gray-400" />
+              <span className="text-sm text-gray-500">Загрузить PDF файлы</span>
+              <input
+                type="file"
+                accept="application/pdf"
+                multiple
+                onChange={handlePdfChange}
+                className="hidden"
+              />
+            </label>
+          </div>
+          <p className="text-xs text-gray-500 mt-2">Максимальный размер файла: 50 MB</p>
+        </div>
+
+        {/* Basic Info */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
+          <h2 className="text-lg font-semibold text-gray-900">Основная информация</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block text-sm font-medium text-gray-700 mb-1">Название *</label>
+              <input
+                type="text"
+                required
+                value={form.name}
+                onChange={e => setForm({ ...form, name: e.target.value })}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                🔗 Ссылка на источник
+              </label>
+              <input
+                type="url"
+                value={form.source_url}
+                onChange={e => setForm({ ...form, source_url: e.target.value })}
+                placeholder="https://..."
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <p className="text-xs text-gray-500 mt-1">Кликабельная ссылка, откроется в новой вкладке</p>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Сложность</label>
+              <select
+                value={form.difficulty}
+                onChange={e => setForm({ ...form, difficulty: e.target.value as any })}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="easy">Легко</option>
+                <option value="medium">Средне</option>
+                <option value="hard">Сложно</option>
+                <option value="expert">Эксперт</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Размеры</label>
+              <input
+                type="text"
+                value={form.sizes}
+                onChange={e => setForm({ ...form, sizes: e.target.value })}
+                placeholder="Например: 36-48"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Расход ткани</label>
+              <input
+                type="text"
+                value={form.fabric_consumption}
+                onChange={e => setForm({ ...form, fabric_consumption: e.target.value })}
+                placeholder="Например: 2.5 м при ширине 140 см"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Suitable Fabrics */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">🧵 Подходящие ткани</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {fabrics.map(fabric => (
+              <label
+                key={fabric.id}
+                className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer transition-colors ${
+                  form.suitable_fabrics.includes(fabric.id)
+                    ? 'border-indigo-500 bg-indigo-50'
+                    : 'border-gray-200 hover:border-gray-300'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={form.suitable_fabrics.includes(fabric.id)}
+                  onChange={() => toggleFabric(fabric.id)}
+                  className="w-4 h-4 text-indigo-600 rounded"
+                />
+                <span className="text-sm text-gray-700 truncate">{fabric.name}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        {/* Description */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">Описание</h2>
+          <RichTextEditor
+            value={form.description}
+            onChange={html => setForm({ ...form, description: html })}
+            placeholder="Опишите выкройку..."
+          />
+        </div>
+
+        {/* Notes */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">Заметки</h2>
+          <RichTextEditor
+            value={form.notes}
+            onChange={html => setForm({ ...form, notes: html })}
+            placeholder="Дополнительные заметки..."
+          />
+        </div>
+
+        {/* Tags */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">Теги</h2>
+          <TagInput tags={form.tags} onChange={tags => setForm({ ...form, tags })} />
+        </div>
+
+        {/* Submit */}
+        <div className="flex gap-3">
+          <button
+            type="submit"
+            disabled={loading}
+            className="px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {loading ? 'Создание...' : 'Создать выкройку'}
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            className="px-6 py-3 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200"
+          >
+            Отмена
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

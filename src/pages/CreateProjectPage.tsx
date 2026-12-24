@@ -1,0 +1,312 @@
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowLeft, Upload, X } from 'lucide-react';
+import pb from '../lib/pocketbase';
+import TagInput from '../components/TagInput';
+import RichTextEditor from '../components/RichTextEditor';
+import type { ProjectFormData } from '../types/project';
+import type { Fabric } from '../types/fabric';
+import type { Pattern } from '../types/pattern';
+
+export default function CreateProjectPage() {
+  const navigate = useNavigate();
+  const [loading, setLoading] = useState(false);
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
+  const [fabrics, setFabrics] = useState<Fabric[]>([]);
+  const [patterns, setPatterns] = useState<Pattern[]>([]);
+  const [form, setForm] = useState<ProjectFormData>({
+    name: '',
+    description: '',
+    tags: [],
+    status: 'planned',
+    fabrics: [],
+    pattern: null,
+    machine_settings: '',
+    stitch_length: '',
+    presser_foot_pressure: '',
+    start_date: '',
+    end_date: '',
+    notes: '',
+  });
+
+  useEffect(() => {
+    loadOptions();
+  }, []);
+
+  const loadOptions = async () => {
+    try {
+      const [fabricsRes, patternsRes] = await Promise.all([
+        pb.collection('fabrics').getList<Fabric>(1, 100, { sort: 'name' }),
+        pb.collection('patterns').getList<Pattern>(1, 100, { sort: 'name' }),
+      ]);
+      setFabrics(fabricsRes.items);
+      setPatterns(patternsRes.items);
+    } catch (err) {
+      console.error('Error loading options:', err);
+    }
+  };
+
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    setPhotos(prev => [...prev, ...files]);
+    files.forEach(file => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        setPhotoPreviews(prev => [...prev, ev.target?.result as string]);
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const removePhoto = (index: number) => {
+    setPhotos(prev => prev.filter((_, i) => i !== index));
+    setPhotoPreviews(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const toggleFabric = (fabricId: string) => {
+    setForm(prev => ({
+      ...prev,
+      fabrics: prev.fabrics.includes(fabricId)
+        ? prev.fabrics.filter(id => id !== fabricId)
+        : [...prev.fabrics, fabricId],
+    }));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const formData = new FormData();
+      Object.entries(form).forEach(([key, value]) => {
+        if (key === 'tags' || key === 'fabrics') {
+          formData.append(key, JSON.stringify(value));
+        } else if (value !== '' && value !== null) {
+          formData.append(key, String(value));
+        }
+      });
+      photos.forEach(photo => {
+        formData.append('photos', photo);
+      });
+
+      await pb.collection('projects').create(formData);
+      navigate('/projects');
+    } catch (err) {
+      console.error('Error creating project:', err);
+      alert('Ошибка при создании проекта');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-6">
+      {/* Header */}
+      <div className="flex items-center gap-4">
+        <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 rounded-lg">
+          <ArrowLeft size={20} />
+        </button>
+        <h1 className="text-2xl font-bold text-gray-900">Новый проект</h1>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Photos */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">Фотографии</h2>
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
+            {photoPreviews.map((preview, index) => (
+              <div key={index} className="relative aspect-square rounded-lg overflow-hidden">
+                <img src={preview} alt={`Фото ${index + 1}`} className="w-full h-full object-cover" />
+                <button
+                  type="button"
+                  onClick={() => removePhoto(index)}
+                  className="absolute top-1 right-1 p-1 bg-black/50 text-white rounded-full"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ))}
+            <label className="aspect-square rounded-lg border-2 border-dashed border-gray-300 flex flex-col items-center justify-center cursor-pointer hover:border-indigo-400 hover:bg-indigo-50 transition-colors">
+              <Upload size={24} className="text-gray-400" />
+              <span className="text-xs text-gray-500 mt-1">Загрузить</span>
+              <input type="file" accept="image/*" multiple onChange={handlePhotoChange} className="hidden" />
+            </label>
+          </div>
+        </div>
+
+        {/* Basic Info */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
+          <h2 className="text-lg font-semibold text-gray-900">Основная информация</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block text-sm font-medium text-gray-700 mb-1">Название *</label>
+              <input
+                type="text"
+                required
+                value={form.name}
+                onChange={e => setForm({ ...form, name: e.target.value })}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Статус</label>
+              <select
+                value={form.status}
+                onChange={e => setForm({ ...form, status: e.target.value as any })}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="planned">Запланирован</option>
+                <option value="in_progress">В процессе</option>
+                <option value="completed">Завершён</option>
+                <option value="on_hold">На паузе</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Выкройка</label>
+              <select
+                value={form.pattern || ''}
+                onChange={e => setForm({ ...form, pattern: e.target.value || null })}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">Не выбрана</option>
+                {patterns.map(p => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Дата начала</label>
+              <input
+                type="date"
+                value={form.start_date}
+                onChange={e => setForm({ ...form, start_date: e.target.value })}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Дата завершения</label>
+              <input
+                type="date"
+                value={form.end_date}
+                onChange={e => setForm({ ...form, end_date: e.target.value })}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Machine Settings - NECCHI 1300 */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
+          <h2 className="text-lg font-semibold text-gray-900">⚙️ Настройки NECCHI 1300</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Пресет настроек</label>
+              <select
+                value={form.machine_settings}
+                onChange={e => setForm({ ...form, machine_settings: e.target.value })}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">Выберите пресет</option>
+                <option value="universal">Универсальный</option>
+                <option value="delicate">Деликатные ткани</option>
+                <option value="heavy">Плотные ткани</option>
+                <option value="knit">Трикотаж</option>
+                <option value="silk">Шёлк</option>
+                <option value="custom">Свой</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Длина стежка</label>
+              <input
+                type="text"
+                value={form.stitch_length}
+                onChange={e => setForm({ ...form, stitch_length: e.target.value })}
+                placeholder="Например: 2.5 мм"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Давление лапки</label>
+              <input
+                type="text"
+                value={form.presser_foot_pressure}
+                onChange={e => setForm({ ...form, presser_foot_pressure: e.target.value })}
+                placeholder="Например: среднее"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Fabrics */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">🧵 Ткани</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {fabrics.map(fabric => (
+              <label
+                key={fabric.id}
+                className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer transition-colors ${
+                  form.fabrics.includes(fabric.id)
+                    ? 'border-indigo-500 bg-indigo-50'
+                    : 'border-gray-200 hover:border-gray-300'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={form.fabrics.includes(fabric.id)}
+                  onChange={() => toggleFabric(fabric.id)}
+                  className="w-4 h-4 text-indigo-600 rounded"
+                />
+                <span className="text-sm text-gray-700 truncate">{fabric.name}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        {/* Description */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">Описание</h2>
+          <RichTextEditor
+            value={form.description}
+            onChange={html => setForm({ ...form, description: html })}
+            placeholder="Опишите проект..."
+          />
+        </div>
+
+        {/* Notes */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">Заметки</h2>
+          <RichTextEditor
+            value={form.notes}
+            onChange={html => setForm({ ...form, notes: html })}
+            placeholder="Дополнительные заметки..."
+          />
+        </div>
+
+        {/* Tags */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">Теги</h2>
+          <TagInput tags={form.tags} onChange={tags => setForm({ ...form, tags })} />
+        </div>
+
+        {/* Submit */}
+        <div className="flex gap-3">
+          <button
+            type="submit"
+            disabled={loading}
+            className="px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {loading ? 'Создание...' : 'Создать проект'}
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            className="px-6 py-3 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200"
+          >
+            Отмена
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
