@@ -101,13 +101,13 @@ export default function FabricDetailPage() {
             {fabric.weight && (
               <div className="flex">
                 <dt className="w-32 text-gray-500">Плотность:</dt>
-                <dd className="text-gray-900">{fabric.weight}</dd>
+                <dd className="text-gray-900">{fabric.weight}  г/м²</dd>
               </div>
             )}
             {fabric.width && (
               <div className="flex">
                 <dt className="w-32 text-gray-500">Ширина:</dt>
-                <dd className="text-gray-900">{fabric.width}</dd>
+                <dd className="text-gray-900">{fabric.width} см</dd>
               </div>
             )}
             {fabric.color && (
@@ -125,7 +125,7 @@ export default function FabricDetailPage() {
             {fabric.quantity && (
               <div className="flex">
                 <dt className="w-32 text-gray-500">Количество:</dt>
-                <dd className="text-gray-900">{fabric.quantity}</dd>
+                <dd className="text-gray-900">{fabric.quantity} м</dd>
               </div>
             )}
           </dl>
