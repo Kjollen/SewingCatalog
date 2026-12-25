@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Edit, Trash2, ExternalLink, FileText, Download } from 'lucide-react';
 import pb, { getFileURL } from '../lib/pocketbase';
+import { collectPdfs } from '../lib/pdf';
 import PhotoGallery from '../components/PhotoGallery';
 import type { Pattern } from '../types/pattern';
 
@@ -12,13 +13,6 @@ const difficultyLabels: Record<string, string> = {
   expert: 'Эксперт',
 };
 
-const getPdfs = (r: any): string[] => {
-  if (!r) return [];
-  if (Array.isArray(r.pdf_files) && r.pdf_files.length) return r.pdf_files;
-  if (Array.isArray(r.files) && r.files.length) return r.files;
-  return [];
-};
-
 export default function PatternDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -27,11 +21,9 @@ export default function PatternDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const [activePdf, setActivePdf] = useState<string | null>(null);
 
-  const pdfs = getPdfs(pattern);
+  const pdfs = collectPdfs(pattern);
 
-  useEffect(() => {
-    if (id) loadPattern();
-  }, [id]);
+  useEffect(() => { if (id) loadPattern(); }, [id]);
 
   useEffect(() => {
     if (pdfs.length > 0) setActivePdf(prev => (prev && pdfs.includes(prev) ? prev : pdfs[0]));
