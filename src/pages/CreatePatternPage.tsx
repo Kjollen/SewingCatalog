@@ -2,6 +2,13 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Upload, X, FileText } from 'lucide-react';
 import pb, { getFileURL } from '../lib/pocketbase';
+import {
+  PDF_FIELD_CANDIDATES,
+  cachePdfField,
+  collectPdfs,
+  findPdfField,
+  getCachedPdfField,
+} from '../lib/pdf';
 import TagInput from '../components/TagInput';
 import RichTextEditor from '../components/RichTextEditor';
 import type { PatternFormData, Pattern } from '../types/pattern';
@@ -12,13 +19,6 @@ const parseArr = (v: any): string[] => {
   if (typeof v === 'string' && v.trim()) {
     try { const p = JSON.parse(v); return Array.isArray(p) ? p : []; } catch { return []; }
   }
-  return [];
-};
-
-const getPdfs = (r: any): string[] => {
-  if (!r) return [];
-  if (Array.isArray(r.pdf_files) && r.pdf_files.length) return r.pdf_files;
-  if (Array.isArray(r.files) && r.files.length) return r.files;
   return [];
 };
 
@@ -48,13 +48,14 @@ export default function CreatePatternPage() {
   const [pdfFiles, setPdfFiles] = useState<File[]>([]);
   const [pasteHint, setPasteHint] = useState(false);
   const [fabrics, setFabrics] = useState<Fabric[]>([]);
+  const [pdfField, setPdfField] = useState<string | null>(getCachedPdfField());
+  const [pdfWarning, setPdfWarning] = useState<string | null>(null);
   const [form, setForm] = useState<PatternFormData>(emptyForm());
 
-  useEffect(() => {
-    loadFabrics();
-  }, []);
+  useEffect(() => { loadFabrics(); }, []);
 
   useEffect(() => {
+    setPdfWarning(null);
     if (id) {
       loadRecord();
     } else {
@@ -64,6 +65,7 @@ export default function CreatePatternPage() {
       setPhotos([]);
       setPhotoPreviews([]);
       setPdfFiles([]);
+      setPdfField(getCachedPdfField());
       setForm(emptyForm());
     }
   }, [id]);
@@ -99,7 +101,10 @@ export default function CreatePatternPage() {
       const r = await pb.collection('patterns').getOne<Pattern>(id!);
       setRecord(r);
       setExistingPhotos(r.photos || []);
-      setExistingPdfs(getPdfs(r));
+      const pdfs = collectPdfs(r);
+      setExistingPdfs(pdfs);
+      const field = findPdfField(r);
+      if (field) { setPdfField(field); cachePdfField(field); }
       setForm({
         name: r.name || '',
         description: r.description || '',
@@ -143,7 +148,10 @@ export default function CreatePatternPage() {
   };
 
   const handlePdfChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setPdfFiles(prev => [...prev, ...Array.from(e.target.files || [])]);
+    const picked = Array.from(e.target.files || []);
+    if (picked.length === 0) return;
+    setPdfFiles(prev => [...prev, ...picked]);
+    setPdfWarning(null);
     e.target.value = '';
   };
 
@@ -164,45 +172,79 @@ export default function CreatePatternPage() {
     }));
   };
 
+  const buildFormData = (pdfFieldName: string | null, photoNames: string[] | null): FormData => {
+    const fd = new FormData();
+    Object.entries(form).forEach(([key, value]) => {
+      if (key === 'tags' || key === 'suitable_fabrics') {
+        fd.append(key, JSON.stringify(value ?? []));
+      } else {
+        const v = String(value ?? '');
+        if (isEdit || v !== '') {
+          fd.append(key, /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v} 00:00:00.000Z` : v);
+        }
+      }
+    });
+    if (photoNames) photoNames.forEach(n => fd.append('photos', n));
+    else photos.forEach(p => fd.append('photos', p));
+    if (pdfFieldName) {
+      existingPdfs.forEach(n => fd.append(pdfFieldName, n));
+      pdfFiles.forEach(f => fd.append(pdfFieldName, f));
+    }
+    return fd;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    try {
-      const formData = new FormData();
-      Object.entries(form).forEach(([key, value]) => {
-        if (key === 'tags' || key === 'suitable_fabrics') {
-          formData.append(key, JSON.stringify(value ?? []));
-        } else {
-          const v = String(value ?? '');
-          if (isEdit || v !== '') {
-            formData.append(key, /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v} 00:00:00.000Z` : v);
-          }
-        }
-      });
-      existingPhotos.forEach(name => formData.append('photos', name));
-      photos.forEach(photo => formData.append('photos', photo));
-      existingPdfs.forEach(name => {
-        formData.append('pdf_files', name);
-        formData.append('files', name);
-      });
-      pdfFiles.forEach(pdf => {
-        formData.append('pdf_files', pdf);
-        formData.append('files', pdf);
-      });
+    setPdfWarning(null);
 
-      if (isEdit) {
-        await pb.collection('patterns').update(id!, formData);
-        navigate(`/patterns/${id}`);
-      } else {
-        await pb.collection('patterns').create(formData);
-        navigate('/patterns');
+    const expectedPdfs = existingPdfs.length + pdfFiles.length;
+    const order: string[] = [];
+    [pdfField, getCachedPdfField(), ...PDF_FIELD_CANDIDATES].forEach(f => {
+      if (f && !order.includes(f)) order.push(f);
+    });
+    if (order.length === 0) order.push('pdf_files');
+
+    let recordId: string | null = isEdit ? id! : null;
+    let photoNames: string[] | null = null;
+    let saved: any = null;
+    let landed = false;
+    let saveError: any = null;
+
+    for (const field of order) {
+      const fd = buildFormData(field, photoNames);
+      try {
+        saved = recordId
+          ? await pb.collection('patterns').update(recordId, fd)
+          : await pb.collection('patterns').create(fd);
+        recordId = saved.id;
+        photoNames = Array.isArray(saved.photos) ? saved.photos : [];
+      } catch (err: any) {
+        saveError = err;
+        break;
       }
-    } catch (err) {
-      console.error('Error saving pattern:', err);
-      alert(isEdit ? 'Ошибка при сохранении выкройки' : 'Ошибка при создании выкройки');
-    } finally {
-      setLoading(false);
+      if (expectedPdfs === 0) { landed = true; cachePdfField(field); setPdfField(field); break; }
+      const got = Array.isArray(saved[field]) ? saved[field].length : 0;
+      if (got >= expectedPdfs) { landed = true; cachePdfField(field); setPdfField(field); break; }
     }
+
+    if (saveError) {
+      console.error('Error saving pattern:', saveError);
+      alert('Ошибка при сохранении: ' + JSON.stringify(saveError?.data || saveError?.message || saveError));
+      setLoading(false);
+      return;
+    }
+
+    if (!landed && expectedPdfs > 0) {
+      setPdfWarning(
+        'Текст и фото сохранены, но PDF не легли ни в одно файловое поле: в коллекции patterns нет файлового поля для PDF (PocketBase молча отбрасывает неизвестные поля).'
+      );
+      setLoading(false);
+      return;
+    }
+
+    setLoading(false);
+    navigate(isEdit ? `/patterns/${recordId}` : '/patterns');
   };
 
   if (loadingRecord) return <div className="text-center py-12">Загрузка...</div>;
@@ -213,6 +255,19 @@ export default function CreatePatternPage() {
         <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 rounded-lg"><ArrowLeft size={20} /></button>
         <h1 className="text-2xl font-bold text-gray-900">{isEdit ? 'Редактировать выкройку' : 'Новая выкройка'}</h1>
       </div>
+
+      {pdfWarning && (
+        <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-xl p-4 text-sm space-y-2">
+          <p className="font-semibold">⚠️ PDF не сохранились</p>
+          <p>{pdfWarning}</p>
+          <p className="text-xs leading-relaxed">
+            Открой админку → Collections → <b>patterns</b> → Fields → <b>New field</b>: имя{' '}
+            <code className="px-1 bg-amber-100 rounded">pdf_files</code>, тип <b>File</b>, включи{' '}
+            <b>Multiple</b>, Max size <b>50 MB</b>, список MIME оставь пустым → Save.
+            Затем вернись сюда и нажми «Сохранить изменения» ещё раз — выбранные PDF никуда не делись.
+          </p>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <div className="bg-white rounded-xl border border-gray-200 p-6">
@@ -240,29 +295,34 @@ export default function CreatePatternPage() {
         </div>
 
         <div className="bg-white rounded-xl border border-gray-200 p-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">📄 PDF файлы</h2>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold text-gray-900">📄 PDF файлы</h2>
+            <span className="text-xs text-gray-500">{existingPdfs.length + pdfFiles.length} шт.</span>
+          </div>
           <div className="space-y-2">
             {existingPdfs.map(name => (
               <div key={name} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
                 <FileText size={20} className="text-red-500" />
                 <span className="text-sm text-gray-700 flex-1 truncate">{name}</span>
+                <span className="text-[10px] uppercase tracking-wide text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">сохранён</span>
                 <button type="button" onClick={() => removeExistingPdf(name)} className="p-1 hover:bg-gray-200 rounded"><X size={16} /></button>
               </div>
             ))}
             {pdfFiles.map((file, index) => (
-              <div key={index} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+              <div key={`${file.name}-${index}`} className="flex items-center gap-3 p-3 bg-indigo-50/60 rounded-lg border border-indigo-100">
                 <FileText size={20} className="text-red-500" />
                 <span className="text-sm text-gray-700 flex-1 truncate">{file.name}</span>
+                <span className="text-[10px] uppercase tracking-wide text-indigo-600 bg-indigo-100 px-2 py-0.5 rounded-full">новый</span>
                 <button type="button" onClick={() => removePdf(index)} className="p-1 hover:bg-gray-200 rounded"><X size={16} /></button>
               </div>
             ))}
             <label className="flex items-center gap-3 p-4 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-indigo-400 hover:bg-indigo-50 transition-colors">
               <Upload size={20} className="text-gray-400" />
               <span className="text-sm text-gray-500">Загрузить PDF файлы</span>
-              <input type="file" accept="application/pdf" multiple onChange={handlePdfChange} className="hidden" />
+              <input type="file" accept="application/pdf,.pdf" multiple onChange={handlePdfChange} className="hidden" />
             </label>
           </div>
-          <p className="text-xs text-gray-500 mt-2">Максимальный размер файла: 50 MB. После сохранения PDF будет виден прямо в карточке выкройки.</p>
+          <p className="text-xs text-gray-500 mt-2">Максимальный размер файла: 50 MB. После сохранения PDF откроется прямо в карточке выкройки.</p>
         </div>
 
         <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
