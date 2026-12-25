@@ -13,6 +13,7 @@ export default function CreatePatternPage() {
   const [photos, setPhotos] = useState<File[]>([]);
   const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
   const [pdfFiles, setPdfFiles] = useState<File[]>([]);
+  const [pasteHint, setPasteHint] = useState(false);
   const [fabrics, setFabrics] = useState<Fabric[]>([]);
   const [form, setForm] = useState<PatternFormData>({
     name: '',
@@ -28,6 +29,39 @@ export default function CreatePatternPage() {
 
   useEffect(() => {
     loadFabrics();
+  }, []);
+
+  // Обработчик вставки из буфера (только для фото, не для PDF)
+  useEffect(() => {
+    const handlePaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const files: File[] = [];
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) {
+            const ext = f.type.split('/')[1] || 'png';
+            files.push(new File([f], `paste-${Date.now()}.${ext}`, { type: f.type }));
+          }
+        }
+      }
+      if (files.length > 0) {
+        e.preventDefault();
+        setPhotos(prev => [...prev, ...files]);
+        files.forEach(file => {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            setPhotoPreviews(prev => [...prev, ev.target?.result as string]);
+          };
+          reader.readAsDataURL(file);
+        });
+        setPasteHint(true);
+        setTimeout(() => setPasteHint(false), 2000);
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
   }, []);
 
   const loadFabrics = async () => {
@@ -92,7 +126,6 @@ export default function CreatePatternPage() {
       pdfFiles.forEach(pdf => {
         formData.append('pdf_files', pdf);
       });
-
       await pb.collection('patterns').create(formData);
       navigate('/patterns');
     } catch (err) {
@@ -105,7 +138,6 @@ export default function CreatePatternPage() {
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
-      {/* Header */}
       <div className="flex items-center gap-4">
         <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 rounded-lg">
           <ArrowLeft size={20} />
@@ -130,12 +162,15 @@ export default function CreatePatternPage() {
                 </button>
               </div>
             ))}
-            <label className="aspect-square rounded-lg border-2 border-dashed border-gray-300 flex flex-col items-center justify-center cursor-pointer hover:border-indigo-400 hover:bg-indigo-50 transition-colors">
+            <label className={`aspect-square rounded-lg border-2 border-dashed flex flex-col items-center justify-center cursor-pointer transition-colors ${
+              pasteHint ? 'border-green-400 bg-green-50' : 'border-gray-300 hover:border-indigo-400 hover:bg-indigo-50'
+            }`}>
               <Upload size={24} className="text-gray-400" />
               <span className="text-xs text-gray-500 mt-1">Загрузить</span>
               <input type="file" accept="image/*" multiple onChange={handlePhotoChange} className="hidden" />
             </label>
           </div>
+          <p className="text-xs text-gray-500 mt-2">💡 Или скопируй изображение и нажми Ctrl+V</p>
         </div>
 
         {/* PDF Files */}
@@ -185,9 +220,7 @@ export default function CreatePatternPage() {
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                🔗 Ссылка на источник
-              </label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">🔗 Ссылка на источник</label>
               <input
                 type="url"
                 value={form.source_url}
