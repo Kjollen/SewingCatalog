@@ -15,6 +15,13 @@ const parseArr = (v: any): string[] => {
   return [];
 };
 
+const getPdfs = (r: any): string[] => {
+  if (!r) return [];
+  if (Array.isArray(r.pdf_files) && r.pdf_files.length) return r.pdf_files;
+  if (Array.isArray(r.files) && r.files.length) return r.files;
+  return [];
+};
+
 const emptyForm = (): PatternFormData => ({
   name: '',
   description: '',
@@ -92,7 +99,7 @@ export default function CreatePatternPage() {
       const r = await pb.collection('patterns').getOne<Pattern>(id!);
       setRecord(r);
       setExistingPhotos(r.photos || []);
-      setExistingPdfs((r as any).pdf_files || []);
+      setExistingPdfs(getPdfs(r));
       setForm({
         name: r.name || '',
         description: r.description || '',
@@ -174,8 +181,14 @@ export default function CreatePatternPage() {
       });
       existingPhotos.forEach(name => formData.append('photos', name));
       photos.forEach(photo => formData.append('photos', photo));
-      existingPdfs.forEach(name => formData.append('pdf_files', name));
-      pdfFiles.forEach(pdf => formData.append('pdf_files', pdf));
+      existingPdfs.forEach(name => {
+        formData.append('pdf_files', name);
+        formData.append('files', name);
+      });
+      pdfFiles.forEach(pdf => {
+        formData.append('pdf_files', pdf);
+        formData.append('files', pdf);
+      });
 
       if (isEdit) {
         await pb.collection('patterns').update(id!, formData);
@@ -249,7 +262,7 @@ export default function CreatePatternPage() {
               <input type="file" accept="application/pdf" multiple onChange={handlePdfChange} className="hidden" />
             </label>
           </div>
-          <p className="text-xs text-gray-500 mt-2">Максимальный размер файла: 50 MB</p>
+          <p className="text-xs text-gray-500 mt-2">Максимальный размер файла: 50 MB. После сохранения PDF будет виден прямо в карточке выкройки.</p>
         </div>
 
         <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
