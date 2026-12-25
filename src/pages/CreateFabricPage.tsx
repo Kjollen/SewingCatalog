@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Upload, X } from 'lucide-react';
 import pb from '../lib/pocketbase';
@@ -11,6 +11,7 @@ export default function CreateFabricPage() {
   const [loading, setLoading] = useState(false);
   const [photos, setPhotos] = useState<File[]>([]);
   const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
+  const [pasteHint, setPasteHint] = useState(false);
   const [form, setForm] = useState<FabricFormData>({
     name: '',
     description: '',
@@ -30,6 +31,42 @@ export default function CreateFabricPage() {
     purchase_date: '',
     source: '',
   });
+
+  // Обработчик вставки из буфера
+  useEffect(() => {
+    const handlePaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      
+      const files: File[] = [];
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) {
+            const ext = f.type.split('/')[1] || 'png';
+            files.push(new File([f], `paste-${Date.now()}.${ext}`, { type: f.type }));
+          }
+        }
+      }
+      
+      if (files.length > 0) {
+        e.preventDefault();
+        setPhotos(prev => [...prev, ...files]);
+        files.forEach(file => {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            setPhotoPreviews(prev => [...prev, ev.target?.result as string]);
+          };
+          reader.readAsDataURL(file);
+        });
+        setPasteHint(true);
+        setTimeout(() => setPasteHint(false), 2000);
+      }
+    };
+
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, []);
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -64,7 +101,6 @@ export default function CreateFabricPage() {
       photos.forEach(photo => {
         formData.append('photos', photo);
       });
-
       await pb.collection('fabrics').create(formData);
       navigate('/fabrics');
     } catch (err) {
@@ -105,7 +141,9 @@ export default function CreateFabricPage() {
                 </button>
               </div>
             ))}
-            <label className="aspect-square rounded-lg border-2 border-dashed border-gray-300 flex flex-col items-center justify-center cursor-pointer hover:border-indigo-400 hover:bg-indigo-50 transition-colors">
+            <label className={`aspect-square rounded-lg border-2 border-dashed flex flex-col items-center justify-center cursor-pointer transition-colors ${
+              pasteHint ? 'border-green-400 bg-green-50' : 'border-gray-300 hover:border-indigo-400 hover:bg-indigo-50'
+            }`}>
               <Upload size={24} className="text-gray-400" />
               <span className="text-xs text-gray-500 mt-1">Загрузить</span>
               <input
@@ -117,6 +155,7 @@ export default function CreateFabricPage() {
               />
             </label>
           </div>
+          <p className="text-xs text-gray-500 mt-2">💡 Или скопируй изображение и нажми Ctrl+V</p>
         </div>
 
         {/* Basic Info */}
