@@ -98,13 +98,13 @@ export default function FabricDetailPage() {
                 <dd className="text-gray-900">{fabric.composition}</dd>
               </div>
             )}
-            {fabric.weight && (
+            {fabric.weight > 0 && (
               <div className="flex">
                 <dt className="w-32 text-gray-500">Плотность:</dt>
-                <dd className="text-gray-900">{fabric.weight}  г/м²</dd>
+                <dd className="text-gray-900">{fabric.weight} г/м²</dd>
               </div>
             )}
-            {fabric.width && (
+            {fabric.width > 0 && (
               <div className="flex">
                 <dt className="w-32 text-gray-500">Ширина:</dt>
                 <dd className="text-gray-900">{fabric.width} см</dd>
@@ -122,7 +122,7 @@ export default function FabricDetailPage() {
                 <dd className="text-gray-900">{fabric.texture}</dd>
               </div>
             )}
-            {fabric.quantity && (
+            {fabric.quantity > 0 && (
               <div className="flex">
                 <dt className="w-32 text-gray-500">Количество:</dt>
                 <dd className="text-gray-900">{fabric.quantity} м</dd>
