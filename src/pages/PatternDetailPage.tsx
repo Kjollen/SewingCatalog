@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Edit, Trash2, ExternalLink } from 'lucide-react';
+import { ArrowLeft, Edit, Trash2, ExternalLink, FileText, Download } from 'lucide-react';
 import pb, { getFileURL } from '../lib/pocketbase';
 import PhotoGallery from '../components/PhotoGallery';
-import PatternViewer from '../components/PatternViewer';
 import type { Pattern } from '../types/pattern';
 
 const difficultyLabels: Record<string, string> = {
@@ -13,16 +12,31 @@ const difficultyLabels: Record<string, string> = {
   expert: 'Эксперт',
 };
 
+const getPdfs = (r: any): string[] => {
+  if (!r) return [];
+  if (Array.isArray(r.pdf_files) && r.pdf_files.length) return r.pdf_files;
+  if (Array.isArray(r.files) && r.files.length) return r.files;
+  return [];
+};
+
 export default function PatternDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [pattern, setPattern] = useState<Pattern | null>(null);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
+  const [activePdf, setActivePdf] = useState<string | null>(null);
+
+  const pdfs = getPdfs(pattern);
 
   useEffect(() => {
     if (id) loadPattern();
   }, [id]);
+
+  useEffect(() => {
+    if (pdfs.length > 0) setActivePdf(prev => (prev && pdfs.includes(prev) ? prev : pdfs[0]));
+    else setActivePdf(null);
+  }, [pattern]);
 
   const loadPattern = async () => {
     try {
@@ -85,10 +99,61 @@ export default function PatternDetailPage() {
 
       <PhotoGallery record={pattern} photos={pattern.photos} />
 
-      {pattern.pdf_files?.length > 0 && (
-        <div className="bg-white rounded-xl border border-gray-200 p-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">📄 PDF файлы</h2>
-          <PatternViewer record={pattern} pdfFiles={pattern.pdf_files} />
+      {pdfs.length > 0 && (
+        <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-gray-900">📄 PDF файлы</h2>
+            <span className="text-xs text-gray-500">{pdfs.length} шт.</span>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {pdfs.map(name => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => setActivePdf(name)}
+                className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-sm transition-colors ${
+                  activePdf === name
+                    ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
+                    : 'border-gray-200 text-gray-600 hover:border-indigo-300'
+                }`}
+              >
+                <FileText size={16} className="text-red-500" />
+                <span className="max-w-[220px] truncate">{name}</span>
+              </button>
+            ))}
+          </div>
+
+          {activePdf && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={getFileURL(pattern, activePdf)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm"
+                >
+                  <ExternalLink size={16} /> Открыть в новой вкладке
+                </a>
+                <a
+                  href={getFileURL(pattern, activePdf)}
+                  download={activePdf}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 text-sm"
+                >
+                  <Download size={16} /> Скачать
+                </a>
+              </div>
+              <iframe
+                src={getFileURL(pattern, activePdf)}
+                title={activePdf}
+                className="w-full rounded-lg border border-gray-200 bg-gray-50"
+                style={{ height: '70vh', minHeight: 480 }}
+              />
+              <p className="text-xs text-gray-500">
+                Если браузер не показывает PDF внутри страницы — используй «Открыть в новой вкладке» или «Скачать».
+              </p>
+            </div>
+          )}
         </div>
       )}
 
