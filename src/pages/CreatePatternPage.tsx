@@ -3,12 +3,10 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Upload, X, FileText } from 'lucide-react';
 import pb, { getFileURL } from '../lib/pocketbase';
 import {
-  PDF_FIELD_CANDIDATES,
-  cachePdfField,
-  collectPdfs,
-  findPdfField,
-  getCachedPdfField,
+  PDF_FIELD_CANDIDATES, cachePdfField, collectPdfs, findPdfField, getCachedPdfField,
 } from '../lib/pdf';
+import { MaterialLine, parseLines, parseSizeGrid } from '../lib/materials';
+import MaterialsEditor from '../components/MaterialsEditor';
 import TagInput from '../components/TagInput';
 import RichTextEditor from '../components/RichTextEditor';
 import type { PatternFormData, Pattern } from '../types/pattern';
@@ -50,6 +48,8 @@ export default function CreatePatternPage() {
   const [fabrics, setFabrics] = useState<Fabric[]>([]);
   const [pdfField, setPdfField] = useState<string | null>(getCachedPdfField());
   const [pdfWarning, setPdfWarning] = useState<string | null>(null);
+  const [sizeGrid, setSizeGrid] = useState<string[]>([]);
+  const [lines, setLines] = useState<MaterialLine[]>([]);
   const [form, setForm] = useState<PatternFormData>(emptyForm());
 
   useEffect(() => { loadFabrics(); }, []);
@@ -66,12 +66,16 @@ export default function CreatePatternPage() {
       setPhotoPreviews([]);
       setPdfFiles([]);
       setPdfField(getCachedPdfField());
+      setSizeGrid([]);
+      setLines([]);
       setForm(emptyForm());
     }
   }, [id]);
 
   useEffect(() => {
     const handlePaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')) return;
       const items = e.clipboardData?.items;
       if (!items) return;
       const files: File[] = [];
@@ -101,10 +105,11 @@ export default function CreatePatternPage() {
       const r = await pb.collection('patterns').getOne<Pattern>(id!);
       setRecord(r);
       setExistingPhotos(r.photos || []);
-      const pdfs = collectPdfs(r);
-      setExistingPdfs(pdfs);
+      setExistingPdfs(collectPdfs(r));
       const field = findPdfField(r);
       if (field) { setPdfField(field); cachePdfField(field); }
+      setSizeGrid(parseSizeGrid((r as any).size_grid, r.sizes));
+      setLines(parseLines((r as any).materials));
       setForm({
         name: r.name || '',
         description: r.description || '',
@@ -126,7 +131,7 @@ export default function CreatePatternPage() {
 
   const loadFabrics = async () => {
     try {
-      const result = await pb.collection('fabrics').getList<Fabric>(1, 100, { sort: 'name' });
+      const result = await pb.collection('fabrics').getList<Fabric>(1, 200, { sort: 'name' });
       setFabrics(result.items);
     } catch (err) {
       console.error('Error loading fabrics:', err);
@@ -149,7 +154,7 @@ export default function CreatePatternPage() {
 
   const handlePdfChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(e.target.files || []);
-    if (picked.length === 0) return;
+    if (!picked.length) return;
     setPdfFiles(prev => [...prev, ...picked]);
     setPdfWarning(null);
     e.target.value = '';
@@ -174,9 +179,13 @@ export default function CreatePatternPage() {
 
   const buildFormData = (pdfFieldName: string | null, photoNames: string[] | null): FormData => {
     const fd = new FormData();
+    const bomFabricIds = lines.map(l => l.fabric_id).filter(Boolean) as string[];
+    const suitable = Array.from(new Set([...form.suitable_fabrics, ...bomFabricIds]));
     Object.entries(form).forEach(([key, value]) => {
-      if (key === 'tags' || key === 'suitable_fabrics') {
+      if (key === 'tags') {
         fd.append(key, JSON.stringify(value ?? []));
+      } else if (key === 'suitable_fabrics') {
+        fd.append(key, JSON.stringify(suitable));
       } else {
         const v = String(value ?? '');
         if (isEdit || v !== '') {
@@ -184,6 +193,8 @@ export default function CreatePatternPage() {
         }
       }
     });
+    fd.append('materials', JSON.stringify(lines));
+    fd.append('size_grid', JSON.stringify(sizeGrid));
     if (photoNames) photoNames.forEach(n => fd.append('photos', n));
     else photos.forEach(p => fd.append('photos', p));
     if (pdfFieldName) {
@@ -203,7 +214,7 @@ export default function CreatePatternPage() {
     [pdfField, getCachedPdfField(), ...PDF_FIELD_CANDIDATES].forEach(f => {
       if (f && !order.includes(f)) order.push(f);
     });
-    if (order.length === 0) order.push('pdf_files');
+    if (!order.length) order.push('pdf_files');
 
     let recordId: string | null = isEdit ? id! : null;
     let photoNames: string[] | null = null;
@@ -236,9 +247,7 @@ export default function CreatePatternPage() {
     }
 
     if (!landed && expectedPdfs > 0) {
-      setPdfWarning(
-        'Текст и фото сохранены, но PDF не легли ни в одно файловое поле: в коллекции patterns нет файлового поля для PDF (PocketBase молча отбрасывает неизвестные поля).'
-      );
+      setPdfWarning('Текст и фото сохранены, но PDF не легли ни в одно файловое поле: в коллекции patterns нет файлового поля для PDF (PocketBase молча отбрасывает неизвестные поля).');
       setLoading(false);
       return;
     }
@@ -262,9 +271,8 @@ export default function CreatePatternPage() {
           <p>{pdfWarning}</p>
           <p className="text-xs leading-relaxed">
             Открой админку → Collections → <b>patterns</b> → Fields → <b>New field</b>: имя{' '}
-            <code className="px-1 bg-amber-100 rounded">pdf_files</code>, тип <b>File</b>, включи{' '}
-            <b>Multiple</b>, Max size <b>50 MB</b>, список MIME оставь пустым → Save.
-            Затем вернись сюда и нажми «Сохранить изменения» ещё раз — выбранные PDF никуда не делись.
+            <code className="px-1 bg-amber-100 rounded">pdf_files</code>, тип <b>File</b>, включи <b>Multiple</b>,
+            Max size <b>50 MB</b>, список MIME оставь пустым → Save. Затем нажми «Сохранить изменения» ещё раз.
           </p>
         </div>
       )}
@@ -325,6 +333,8 @@ export default function CreatePatternPage() {
           <p className="text-xs text-gray-500 mt-2">Максимальный размер файла: 50 MB. После сохранения PDF откроется прямо в карточке выкройки.</p>
         </div>
 
+        <MaterialsEditor sizes={sizeGrid} lines={lines} fabrics={fabrics} onSizes={setSizeGrid} onLines={setLines} />
+
         <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
           <h2 className="text-lg font-semibold text-gray-900">Основная информация</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -347,18 +357,20 @@ export default function CreatePatternPage() {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Размеры</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Размеры (текстом)</label>
               <input type="text" value={form.sizes} onChange={e => setForm({ ...form, sizes: e.target.value })} placeholder="Например: 36-48" className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <p className="text-xs text-gray-500 mt-1">Сетка размеров для таблицы материалов задаётся в блоке «Материалы и фурнитура».</p>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Расход ткани</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Расход ткани (кратко)</label>
               <input type="text" value={form.fabric_consumption} onChange={e => setForm({ ...form, fabric_consumption: e.target.value })} placeholder="Например: 2.5 м при ширине 140 см" className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
           </div>
         </div>
 
         <div className="bg-white rounded-xl border border-gray-200 p-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">🧵 Подходящие ткани</h2>
+          <h2 className="text-lg font-semibold text-gray-900 mb-1">🧵 Дополнительные подходящие ткани</h2>
+          <p className="text-xs text-gray-500 mb-4">Ткани из строк спецификации добавляются в этот список автоматически при сохранении.</p>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {fabrics.map(fabric => (
               <label key={fabric.id} className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer transition-colors ${form.suitable_fabrics.includes(fabric.id) ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200 hover:border-gray-300'}`}>
