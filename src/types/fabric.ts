@@ -20,6 +20,7 @@ export interface Fabric {
   source: string;
   created: string;
   updated: string;
+  price_per_meter: number;
 }
 
 export interface FabricFormData {
@@ -40,4 +41,5 @@ export interface FabricFormData {
   quantity: string;
   purchase_date: string;
   source: string;
+  price_per_meter: string;
 }
