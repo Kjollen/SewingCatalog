@@ -3,6 +3,8 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Edit, Trash2, ExternalLink, FileText, Download } from 'lucide-react';
 import pb, { getFileURL } from '../lib/pocketbase';
 import { collectPdfs } from '../lib/pdf';
+import { parseLines, parseSizeGrid } from '../lib/materials';
+import MaterialsTable from '../components/MaterialsTable';
 import PhotoGallery from '../components/PhotoGallery';
 import type { Pattern } from '../types/pattern';
 
@@ -22,6 +24,10 @@ export default function PatternDetailPage() {
   const [activePdf, setActivePdf] = useState<string | null>(null);
 
   const pdfs = collectPdfs(pattern);
+  const lines = parseLines((pattern as any)?.materials);
+  const sizes = parseSizeGrid((pattern as any)?.size_grid, pattern?.sizes || '');
+  const fabricsById: Record<string, any> = {};
+  (pattern?.expand?.suitable_fabrics || []).forEach((f: any) => { fabricsById[f.id] = f; });
 
   useEffect(() => { if (id) loadPattern(); }, [id]);
 
@@ -90,6 +96,8 @@ export default function PatternDetailPage() {
       </div>
 
       <PhotoGallery record={pattern} photos={pattern.photos} />
+
+      <MaterialsTable lines={lines} sizes={sizes} fabricsById={fabricsById} />
 
       {pdfs.length > 0 && (
         <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
