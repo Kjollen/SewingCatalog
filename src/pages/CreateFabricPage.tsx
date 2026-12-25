@@ -201,22 +201,22 @@ export default function CreateFabricPage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Плотность</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Плотность, г/м²</label>
               <input
                 type="text"
                 value={form.weight}
                 onChange={e => setForm({ ...form, weight: e.target.value })}
-                placeholder="Например: 150 г/м²"
+                placeholder="150"
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Ширина</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Ширина, см</label>
               <input
                 type="text"
                 value={form.width}
                 onChange={e => setForm({ ...form, width: e.target.value })}
-                placeholder="Например: 140 см"
+                placeholder="140"
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
@@ -239,12 +239,12 @@ export default function CreateFabricPage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Количество</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Количество, м</label>
               <input
                 type="text"
                 value={form.quantity}
                 onChange={e => setForm({ ...form, quantity: e.target.value })}
-                placeholder="Например: 2 м"
+                placeholder="2"
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
