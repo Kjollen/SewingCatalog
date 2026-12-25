@@ -13,6 +13,7 @@ export default function CreateProjectPage() {
   const [loading, setLoading] = useState(false);
   const [photos, setPhotos] = useState<File[]>([]);
   const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
+  const [pasteHint, setPasteHint] = useState(false);
   const [fabrics, setFabrics] = useState<Fabric[]>([]);
   const [patterns, setPatterns] = useState<Pattern[]>([]);
   const [form, setForm] = useState<ProjectFormData>({
@@ -32,6 +33,39 @@ export default function CreateProjectPage() {
 
   useEffect(() => {
     loadOptions();
+  }, []);
+
+  // Обработчик вставки из буфера
+  useEffect(() => {
+    const handlePaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const files: File[] = [];
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) {
+            const ext = f.type.split('/')[1] || 'png';
+            files.push(new File([f], `paste-${Date.now()}.${ext}`, { type: f.type }));
+          }
+        }
+      }
+      if (files.length > 0) {
+        e.preventDefault();
+        setPhotos(prev => [...prev, ...files]);
+        files.forEach(file => {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            setPhotoPreviews(prev => [...prev, ev.target?.result as string]);
+          };
+          reader.readAsDataURL(file);
+        });
+        setPasteHint(true);
+        setTimeout(() => setPasteHint(false), 2000);
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
   }, []);
 
   const loadOptions = async () => {
@@ -88,7 +122,6 @@ export default function CreateProjectPage() {
       photos.forEach(photo => {
         formData.append('photos', photo);
       });
-
       await pb.collection('projects').create(formData);
       navigate('/projects');
     } catch (err) {
@@ -101,7 +134,6 @@ export default function CreateProjectPage() {
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
-      {/* Header */}
       <div className="flex items-center gap-4">
         <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 rounded-lg">
           <ArrowLeft size={20} />
@@ -126,12 +158,15 @@ export default function CreateProjectPage() {
                 </button>
               </div>
             ))}
-            <label className="aspect-square rounded-lg border-2 border-dashed border-gray-300 flex flex-col items-center justify-center cursor-pointer hover:border-indigo-400 hover:bg-indigo-50 transition-colors">
+            <label className={`aspect-square rounded-lg border-2 border-dashed flex flex-col items-center justify-center cursor-pointer transition-colors ${
+              pasteHint ? 'border-green-400 bg-green-50' : 'border-gray-300 hover:border-indigo-400 hover:bg-indigo-50'
+            }`}>
               <Upload size={24} className="text-gray-400" />
               <span className="text-xs text-gray-500 mt-1">Загрузить</span>
               <input type="file" accept="image/*" multiple onChange={handlePhotoChange} className="hidden" />
             </label>
           </div>
+          <p className="text-xs text-gray-500 mt-2">💡 Или скопируй изображение и нажми Ctrl+V</p>
         </div>
 
         {/* Basic Info */}
