@@ -21,13 +21,11 @@ function Navigation() {
   const [isAuthed, setIsAuthed] = useState(pb.authStore.isValid);
 
   useEffect(() => {
-    const unsubscribe = pb.authStore.onChange(() => {
-      setIsAuthed(pb.authStore.isValid);
-    });
+    const unsubscribe = pb.authStore.onChange(() => setIsAuthed(pb.authStore.isValid));
     return unsubscribe;
   }, []);
 
-  const isActive = (path: string) => 
+  const isActive = (path: string) =>
     location.pathname === path || location.pathname.startsWith(path + '/');
 
   const handleLogout = () => {
@@ -35,7 +33,6 @@ function Navigation() {
     navigate('/auth');
   };
 
-  // Если не авторизован — навигацию не показываем
   if (!isAuthed) return null;
 
   return (
@@ -47,50 +44,20 @@ function Navigation() {
             <span className="hidden sm:inline">SewingCatalog</span>
           </Link>
           <div className="flex items-center gap-1">
-            <Link
-              to="/"
-              className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                isActive('/') && location.pathname === '/'
-                  ? 'bg-indigo-100 text-indigo-700'
-                  : 'text-gray-600 hover:bg-gray-100'
-              }`}
-            >
-              <Home size={18} />
-              <span className="hidden sm:inline">Главная</span>
+            <Link to="/" className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${location.pathname === '/' ? 'bg-indigo-100 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'}`}>
+              <Home size={18} /><span className="hidden sm:inline">Главная</span>
             </Link>
-            <Link
-              to="/fabrics"
-              className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                isActive('/fabrics') ? 'bg-indigo-100 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'
-              }`}
-            >
-              <Scissors size={18} />
-              <span className="hidden sm:inline">Ткани</span>
+            <Link to="/fabrics" className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${isActive('/fabrics') ? 'bg-indigo-100 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'}`}>
+              <Scissors size={18} /><span className="hidden sm:inline">Ткани</span>
             </Link>
-            <Link
-              to="/projects"
-              className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                isActive('/projects') ? 'bg-indigo-100 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'
-              }`}
-            >
-              <FolderOpen size={18} />
-              <span className="hidden sm:inline">Проекты</span>
+            <Link to="/projects" className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${isActive('/projects') ? 'bg-indigo-100 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'}`}>
+              <FolderOpen size={18} /><span className="hidden sm:inline">Проекты</span>
             </Link>
-            <Link
-              to="/patterns"
-              className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                isActive('/patterns') ? 'bg-indigo-100 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'
-              }`}
-            >
-              <FileText size={18} />
-              <span className="hidden sm:inline">Выкройки</span>
+            <Link to="/patterns" className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${isActive('/patterns') ? 'bg-indigo-100 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'}`}>
+              <FileText size={18} /><span className="hidden sm:inline">Выкройки</span>
             </Link>
-            <button
-              onClick={handleLogout}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-red-600 hover:bg-red-50 ml-2"
-            >
-              <LogOut size={18} />
-              <span className="hidden sm:inline">Выйти</span>
+            <button onClick={handleLogout} className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-red-600 hover:bg-red-50 ml-2">
+              <LogOut size={18} /><span className="hidden sm:inline">Выйти</span>
             </button>
           </div>
         </div>
