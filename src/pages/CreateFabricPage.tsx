@@ -1,39 +1,64 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Upload, X } from 'lucide-react';
-import pb from '../lib/pocketbase';
+import pb, { getFileURL } from '../lib/pocketbase';
 import TagInput from '../components/TagInput';
 import RichTextEditor from '../components/RichTextEditor';
-import type { FabricFormData } from '../types/fabric';
+import type { FabricFormData, Fabric } from '../types/fabric';
+
+const parseArr = (v: any): string[] => {
+  if (Array.isArray(v)) return v;
+  if (typeof v === 'string' && v.trim()) {
+    try { const p = JSON.parse(v); return Array.isArray(p) ? p : []; } catch { return []; }
+  }
+  return [];
+};
+
+const emptyForm = (): FabricFormData => ({
+  name: '',
+  description: '',
+  composition: '',
+  weight: '',
+  width: '',
+  color: '',
+  texture: '',
+  tags: [],
+  fabric_type: '',
+  needle_recommendation: '',
+  stitch_recommendation: '',
+  is_knit: false,
+  stretch_needle: '',
+  overlock_settings: '',
+  quantity: '',
+  price_per_meter: '',
+  purchase_date: '',
+  source: '',
+});
 
 export default function CreateFabricPage() {
   const navigate = useNavigate();
+  const { id } = useParams<{ id: string }>();
+  const isEdit = Boolean(id);
   const [loading, setLoading] = useState(false);
+  const [loadingRecord, setLoadingRecord] = useState(isEdit);
+  const [record, setRecord] = useState<Fabric | null>(null);
+  const [existingPhotos, setExistingPhotos] = useState<string[]>([]);
   const [photos, setPhotos] = useState<File[]>([]);
   const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
   const [pasteHint, setPasteHint] = useState(false);
-  const [form, setForm] = useState<FabricFormData>({
-    name: '',
-    description: '',
-    composition: '',
-    weight: '',
-    width: '',
-    color: '',
-    texture: '',
-    tags: [],
-    fabric_type: '',
-    needle_recommendation: '',
-    stitch_recommendation: '',
-    is_knit: false,
-    stretch_needle: '',
-    overlock_settings: '',
-    quantity: '',
-    price_per_meter: '',
-    purchase_date: '',
-    source: '',
-  });
+  const [form, setForm] = useState<FabricFormData>(emptyForm());
 
-  const total = (parseFloat(form.price_per_meter) || 0) * (parseFloat(form.quantity) || 0);
+  useEffect(() => {
+    if (id) {
+      loadRecord();
+    } else {
+      setRecord(null);
+      setExistingPhotos([]);
+      setPhotos([]);
+      setPhotoPreviews([]);
+      setForm(emptyForm());
+    }
+  }, [id]);
 
   useEffect(() => {
     const handlePaste = (e: ClipboardEvent) => {
@@ -51,12 +76,7 @@ export default function CreateFabricPage() {
       }
       if (files.length > 0) {
         e.preventDefault();
-        setPhotos(prev => [...prev, ...files]);
-        files.forEach(file => {
-          const reader = new FileReader();
-          reader.onload = (ev) => setPhotoPreviews(prev => [...prev, ev.target?.result as string]);
-          reader.readAsDataURL(file);
-        });
+        addPhotos(files);
         setPasteHint(true);
         setTimeout(() => setPasteHint(false), 2000);
       }
@@ -65,8 +85,41 @@ export default function CreateFabricPage() {
     return () => window.removeEventListener('paste', handlePaste);
   }, []);
 
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+  const loadRecord = async () => {
+    setLoadingRecord(true);
+    try {
+      const r = await pb.collection('fabrics').getOne<Fabric>(id!);
+      setRecord(r);
+      setExistingPhotos(r.photos || []);
+      setForm({
+        name: r.name || '',
+        description: r.description || '',
+        composition: r.composition || '',
+        weight: r.weight != null && r.weight !== '' ? String(r.weight) : '',
+        width: r.width != null && r.width !== '' ? String(r.width) : '',
+        color: r.color || '',
+        texture: r.texture || '',
+        tags: parseArr(r.tags),
+        fabric_type: r.fabric_type || '',
+        needle_recommendation: r.needle_recommendation || '',
+        stitch_recommendation: r.stitch_recommendation || '',
+        is_knit: Boolean(r.is_knit),
+        stretch_needle: r.stretch_needle || '',
+        overlock_settings: r.overlock_settings || '',
+        quantity: r.quantity != null && r.quantity !== '' ? String(r.quantity) : '',
+        price_per_meter: (r as any).price_per_meter != null && (r as any).price_per_meter !== '' ? String((r as any).price_per_meter) : '',
+        purchase_date: r.purchase_date ? String(r.purchase_date).slice(0, 10) : '',
+        source: r.source || '',
+      });
+    } catch (err) {
+      console.error('Error loading fabric:', err);
+      alert('Не удалось загрузить ткань');
+    } finally {
+      setLoadingRecord(false);
+    }
+  };
+
+  const addPhotos = (files: File[]) => {
     setPhotos(prev => [...prev, ...files]);
     files.forEach(file => {
       const reader = new FileReader();
@@ -75,10 +128,18 @@ export default function CreateFabricPage() {
     });
   };
 
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    addPhotos(Array.from(e.target.files || []));
+    e.target.value = '';
+  };
+
+  const removeExistingPhoto = (name: string) => setExistingPhotos(prev => prev.filter(n => n !== name));
   const removePhoto = (index: number) => {
     setPhotos(prev => prev.filter((_, i) => i !== index));
     setPhotoPreviews(prev => prev.filter((_, i) => i !== index));
   };
+
+  const total = (parseFloat(form.price_per_meter) || 0) * (parseFloat(form.quantity) || 0);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,35 +148,53 @@ export default function CreateFabricPage() {
       const formData = new FormData();
       Object.entries(form).forEach(([key, value]) => {
         if (key === 'tags') {
-          formData.append(key, JSON.stringify(value));
-        } else if (value !== '' && value !== false) {
+          formData.append(key, JSON.stringify(value ?? []));
+        } else if (typeof value === 'boolean') {
           formData.append(key, String(value));
+        } else {
+          const v = String(value ?? '');
+          if (isEdit || v !== '') {
+            formData.append(key, /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v} 00:00:00.000Z` : v);
+          }
         }
       });
-      formData.append('is_knit', String(form.is_knit));
-      if (form.price_per_meter !== '') formData.append('price_per_meter', form.price_per_meter);
+      existingPhotos.forEach(name => formData.append('photos', name));
       photos.forEach(photo => formData.append('photos', photo));
-      await pb.collection('fabrics').create(formData);
-      navigate('/fabrics');
+
+      if (isEdit) {
+        await pb.collection('fabrics').update(id!, formData);
+        navigate(`/fabrics/${id}`);
+      } else {
+        await pb.collection('fabrics').create(formData);
+        navigate('/fabrics');
+      }
     } catch (err) {
-      console.error('Error creating fabric:', err);
-      alert('Ошибка при создании ткани');
+      console.error('Error saving fabric:', err);
+      alert(isEdit ? 'Ошибка при сохранении ткани' : 'Ошибка при создании ткани');
     } finally {
       setLoading(false);
     }
   };
 
+  if (loadingRecord) return <div className="text-center py-12">Загрузка...</div>;
+
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div className="flex items-center gap-4">
         <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 rounded-lg"><ArrowLeft size={20} /></button>
-        <h1 className="text-2xl font-bold text-gray-900">Новая ткань</h1>
+        <h1 className="text-2xl font-bold text-gray-900">{isEdit ? 'Редактировать ткань' : 'Новая ткань'}</h1>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <div className="bg-white rounded-xl border border-gray-200 p-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Фотографии</h2>
           <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
+            {record && existingPhotos.map(name => (
+              <div key={name} className="relative aspect-square rounded-lg overflow-hidden">
+                <img src={getFileURL(record, name, '200x200')} alt={name} className="w-full h-full object-cover" />
+                <button type="button" onClick={() => removeExistingPhoto(name)} className="absolute top-1 right-1 p-1 bg-black/50 text-white rounded-full"><X size={14} /></button>
+              </div>
+            ))}
             {photoPreviews.map((preview, index) => (
               <div key={index} className="relative aspect-square rounded-lg overflow-hidden">
                 <img src={preview} alt={`Фото ${index + 1}`} className="w-full h-full object-cover" />
@@ -179,7 +258,6 @@ export default function CreateFabricPage() {
           </div>
         </div>
 
-        {/* Цена */}
         <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
           <h2 className="text-lg font-semibold text-gray-900">💰 Стоимость</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -248,7 +326,9 @@ export default function CreateFabricPage() {
         </div>
 
         <div className="flex gap-3">
-          <button type="submit" disabled={loading} className="px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50">{loading ? 'Создание...' : 'Создать ткань'}</button>
+          <button type="submit" disabled={loading} className="px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50">
+            {loading ? 'Сохранение...' : isEdit ? 'Сохранить изменения' : 'Создать ткань'}
+          </button>
           <button type="button" onClick={() => navigate(-1)} className="px-6 py-3 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200">Отмена</button>
         </div>
       </form>
