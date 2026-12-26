@@ -3,7 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Edit, Trash2, ExternalLink, FileText, Download } from 'lucide-react';
 import pb, { getFileURL } from '../lib/pocketbase';
 import { collectPdfs } from '../lib/pdf';
-import { parseLines, parseSizeGrid } from '../lib/materials';
+import { readLines, readSizes } from '../lib/materials';
 import MaterialsTable from '../components/MaterialsTable';
 import PhotoGallery from '../components/PhotoGallery';
 import type { Pattern } from '../types/pattern';
@@ -24,8 +24,8 @@ export default function PatternDetailPage() {
   const [activePdf, setActivePdf] = useState<string | null>(null);
 
   const pdfs = collectPdfs(pattern);
-  const lines = parseLines((pattern as any)?.materials);
-  const sizes = parseSizeGrid((pattern as any)?.size_grid, pattern?.sizes || '');
+  const lines = readLines(pattern);
+  const sizes = readSizes(pattern);
   const fabricsById: Record<string, any> = {};
   (pattern?.expand?.suitable_fabrics || []).forEach((f: any) => { fabricsById[f.id] = f; });
 
