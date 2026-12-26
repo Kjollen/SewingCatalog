@@ -35,6 +35,19 @@ export const ROLES: {
   { value: 'other', label: 'Другое', badge: 'bg-slate-200 text-slate-700', dot: 'bg-slate-500', defaultTitle: 'Прочее', textile: true },
 ];
 
+export const MATERIALS_FIELD_CANDIDATES = ['materials', 'material', 'bom', 'materials_spec', 'spec'];
+export const SIZE_FIELD_CANDIDATES = ['size_grid', 'sizes_grid', 'size_list'];
+
+const MAT_CACHE = 'sc_materials_field';
+
+export const getCachedMaterialsField = (): string | null => {
+  try { return localStorage.getItem(MAT_CACHE); } catch { return null; }
+};
+
+export const cacheMaterialsField = (field: string) => {
+  try { localStorage.setItem(MAT_CACHE, field); } catch { /* ignore */ }
+};
+
 export const roleMeta = (role: string) => ROLES.find(r => r.value === role) || ROLES[ROLES.length - 1];
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -121,6 +134,46 @@ export const parseLines = (raw: any): MaterialLine[] => {
   }));
 };
 
+const looksLikeLine = (o: any): boolean =>
+  !!o && typeof o === 'object' && !Array.isArray(o) &&
+  ('role' in o || 'title' in o || 'qty_by_size' in o);
+
+const asArray = (v: any): any[] | null => {
+  if (Array.isArray(v)) return v;
+  if (typeof v === 'string' && v.trim()) {
+    try { const p = JSON.parse(v); return Array.isArray(p) ? p : null; } catch { return null; }
+  }
+  return null;
+};
+
+export const findMaterialsField = (record: any): string | null => {
+  if (!record) return null;
+  for (const [key, value] of Object.entries(record)) {
+    if (key === 'expand' || key === 'photos') continue;
+    const arr = asArray(value);
+    if (arr && arr.length && arr.every(looksLikeLine)) return key;
+  }
+  const cached = getCachedMaterialsField();
+  if (cached && record[cached] !== undefined) return cached;
+  for (const c of MATERIALS_FIELD_CANDIDATES) {
+    if (record[c] !== undefined) return c;
+  }
+  return null;
+};
+
+export const readLines = (record: any): MaterialLine[] => {
+  const field = findMaterialsField(record);
+  return field ? parseLines(record[field]) : [];
+};
+
+export const readSizes = (record: any): string[] => {
+  for (const key of SIZE_FIELD_CANDIDATES) {
+    const parsed = parseSizeGrid(record?.[key], '');
+    if (parsed.length) return parsed;
+  }
+  return parseSizeGrid(null, record?.sizes || '');
+};
+
 export const totalsBySize = (lines: MaterialLine[], sizes: string[]): number[] =>
   sizes.map(s =>
     lines
@@ -131,7 +184,7 @@ export const totalsBySize = (lines: MaterialLine[], sizes: string[]): number[] =
 export const guessRole = (title: string): MaterialRole => {
   const t = title.toLowerCase();
   if (/подклад/.test(t)) return 'lining';
-  if (/дублерин|проклад|клеев\w*\s*проклад/.test(t)) return 'interfacing';
+  if (/дублерин|проклад/.test(t)) return 'interfacing';
   if (/косая|косой/.test(t)) return 'tape_bias';
   if (/долевая|долевой/.test(t)) return 'tape_straight';
   if (/молния|пуговиц|кнопк|крючк|фурнитур|резинк|люверс/.test(t)) return 'notion';
