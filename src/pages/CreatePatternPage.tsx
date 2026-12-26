@@ -5,7 +5,11 @@ import pb, { getFileURL } from '../lib/pocketbase';
 import {
   PDF_FIELD_CANDIDATES, cachePdfField, collectPdfs, findPdfField, getCachedPdfField,
 } from '../lib/pdf';
-import { MaterialLine, parseLines, parseSizeGrid } from '../lib/materials';
+import {
+  MaterialLine, MATERIALS_FIELD_CANDIDATES, SIZE_FIELD_CANDIDATES,
+  cacheMaterialsField, findMaterialsField, getCachedMaterialsField,
+  parseLines, readLines, readSizes,
+} from '../lib/materials';
 import MaterialsEditor from '../components/MaterialsEditor';
 import TagInput from '../components/TagInput';
 import RichTextEditor from '../components/RichTextEditor';
@@ -48,6 +52,7 @@ export default function CreatePatternPage() {
   const [fabrics, setFabrics] = useState<Fabric[]>([]);
   const [pdfField, setPdfField] = useState<string | null>(getCachedPdfField());
   const [pdfWarning, setPdfWarning] = useState<string | null>(null);
+  const [materialsWarning, setMaterialsWarning] = useState<string | null>(null);
   const [sizeGrid, setSizeGrid] = useState<string[]>([]);
   const [lines, setLines] = useState<MaterialLine[]>([]);
   const [form, setForm] = useState<PatternFormData>(emptyForm());
@@ -56,6 +61,7 @@ export default function CreatePatternPage() {
 
   useEffect(() => {
     setPdfWarning(null);
+    setMaterialsWarning(null);
     if (id) {
       loadRecord();
     } else {
@@ -106,10 +112,12 @@ export default function CreatePatternPage() {
       setRecord(r);
       setExistingPhotos(r.photos || []);
       setExistingPdfs(collectPdfs(r));
-      const field = findPdfField(r);
-      if (field) { setPdfField(field); cachePdfField(field); }
-      setSizeGrid(parseSizeGrid((r as any).size_grid, r.sizes));
-      setLines(parseLines((r as any).materials));
+      const pdfF = findPdfField(r);
+      if (pdfF) { setPdfField(pdfF); cachePdfField(pdfF); }
+      const matF = findMaterialsField(r);
+      if (matF) cacheMaterialsField(matF);
+      setLines(readLines(r));
+      setSizeGrid(readSizes(r));
       setForm({
         name: r.name || '',
         description: r.description || '',
@@ -193,8 +201,11 @@ export default function CreatePatternPage() {
         }
       }
     });
-    fd.append('materials', JSON.stringify(lines));
-    fd.append('size_grid', JSON.stringify(sizeGrid));
+    const matJson = JSON.stringify(lines);
+    const matFields = Array.from(new Set([getCachedMaterialsField() || 'materials', ...MATERIALS_FIELD_CANDIDATES]));
+    matFields.forEach(f => fd.append(f, matJson));
+    const sizeJson = JSON.stringify(sizeGrid);
+    SIZE_FIELD_CANDIDATES.forEach(f => fd.append(f, sizeJson));
     if (photoNames) photoNames.forEach(n => fd.append('photos', n));
     else photos.forEach(p => fd.append('photos', p));
     if (pdfFieldName) {
@@ -208,6 +219,7 @@ export default function CreatePatternPage() {
     e.preventDefault();
     setLoading(true);
     setPdfWarning(null);
+    setMaterialsWarning(null);
 
     const expectedPdfs = existingPdfs.length + pdfFiles.length;
     const order: string[] = [];
@@ -252,6 +264,22 @@ export default function CreatePatternPage() {
       return;
     }
 
+    if (lines.length > 0 && recordId) {
+      try {
+        const check = await pb.collection('patterns').getOne(recordId);
+        const matF = findMaterialsField(check);
+        if (matF && parseLines(check[matF]).length > 0) {
+          cacheMaterialsField(matF);
+        } else {
+          setMaterialsWarning('Выкройка сохранена, но спецификация материалов не легла ни в одно поле: в коллекции patterns нет JSON-поля для неё (PocketBase молча отбрасывает неизвестные поля).');
+          setLoading(false);
+          return;
+        }
+      } catch (err) {
+        console.error('Materials verification failed:', err);
+      }
+    }
+
     setLoading(false);
     navigate(isEdit ? `/patterns/${recordId}` : '/patterns');
   };
@@ -264,6 +292,19 @@ export default function CreatePatternPage() {
         <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 rounded-lg"><ArrowLeft size={20} /></button>
         <h1 className="text-2xl font-bold text-gray-900">{isEdit ? 'Редактировать выкройку' : 'Новая выкройка'}</h1>
       </div>
+
+      {materialsWarning && (
+        <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-xl p-4 text-sm space-y-2">
+          <p className="font-semibold">⚠️ Спецификация материалов не сохранилась</p>
+          <p>{materialsWarning}</p>
+          <p className="text-xs leading-relaxed">
+            Открой админку → Collections → <b>patterns</b> → Fields → <b>New field</b>: имя{' '}
+            <code className="px-1 bg-amber-100 rounded">materials</code>, тип <b>JSON</b>, Required выкл → Save.
+            Ещё <b>New field</b>: имя <code className="px-1 bg-amber-100 rounded">size_grid</code>, тип <b>JSON</b>, Required выкл → Save.
+            Затем вернись сюда и нажми «Сохранить изменения» ещё раз — строки спецификации никуда не делись.
+          </p>
+        </div>
+      )}
 
       {pdfWarning && (
         <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-xl p-4 text-sm space-y-2">
